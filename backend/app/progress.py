@@ -2,7 +2,7 @@
 
 import random
 
-from .catalog import gear_mods
+from .catalog import DEFAULT_FIGHTER, FIGHTERS, FREE_FIGHTERS, fighter_mods
 from .combat.fighter import FighterStats, Personality
 from .models import Agent, User
 
@@ -15,6 +15,8 @@ STAT_NAMES = ("attack", "defense", "speed", "intelligence")
 REWARDS = {
     ("bot", True): (30, 40),
     ("bot", False): (10, 15),
+    ("rival", True): (40, 45),
+    ("rival", False): (12, 15),
     ("pvp", True): (60, 60),
     ("pvp", False): (15, 20),
 }
@@ -32,12 +34,6 @@ BOT_NAMES = [
 ]
 COLORS = ["#38bdf8", "#f97316", "#a3e635", "#f43f5e", "#e2e8f0", "#facc15"]
 
-# Files in frontend/public/avatars/<key>.svg
-AVATARS = [
-    "striker", "blaze", "volt", "ironclad", "berserker", "nova", "oracle", "phantom",
-    "specter", "tempest", "warlord", "captain", "champion", "cyber", "guardian", "monk",
-    "mystic", "ronin", "shadow", "valkyrie",
-]
 
 
 def level_of(agent: Agent) -> int:
@@ -67,12 +63,17 @@ def to_fighter(agent: Agent) -> FighterStats:
     )
 
 
+def fighter_of(agent: Agent) -> str:
+    """Agents made before fighters existed have an old portrait here."""
+    return agent.avatar if agent.avatar in FIGHTERS else DEFAULT_FIGHTER
+
+
 def agent_mods(agent: Agent) -> dict:
-    return gear_mods(agent.gear_key)
+    return fighter_mods(fighter_of(agent), agent.gear_key)
 
 
-def random_avatar(exclude: str | None = None) -> str:
-    return random.choice([a for a in AVATARS if a != exclude])
+def owned_fighters(inventory: set[str]) -> list[str]:
+    return [f for f in FIGHTERS if f in FREE_FIGHTERS or f in inventory]
 
 
 def bot_for(agent: Agent) -> FighterStats:
@@ -128,7 +129,7 @@ def agent_out(agent: Agent) -> dict:
         "name": agent.name,
         "personality": agent.personality,
         "color": agent.color,
-        "avatar": agent.avatar or "striker",
+        "avatar": fighter_of(agent),
         "attack": agent.attack,
         "defense": agent.defense,
         "speed": agent.speed,

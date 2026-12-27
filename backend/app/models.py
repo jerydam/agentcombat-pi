@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, LargeBinary, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -33,7 +33,7 @@ class Agent(Base):
     name: Mapped[str] = mapped_column(String(24))
     personality: Mapped[int] = mapped_column(Integer)  # 0 aggressive, 1 defensive, 2 tactical
     color: Mapped[str] = mapped_column(String(16), default="#38bdf8")
-    avatar: Mapped[str] = mapped_column(String(24), default="striker")
+    avatar: Mapped[str] = mapped_column(String(24), default="av_voltex")  # fighter, see catalog.FIGHTERS
     attack: Mapped[int] = mapped_column(Integer)
     defense: Mapped[int] = mapped_column(Integer)
     speed: Mapped[int] = mapped_column(Integer)
@@ -47,7 +47,7 @@ class Agent(Base):
 
 
 class Inventory(Base):
-    """Gear a user owns. Gear is bought once and can be moved between agents."""
+    """Gear and fighters a user owns. Bought once, usable by any of their agents."""
 
     __tablename__ = "inventory"
 
@@ -76,7 +76,7 @@ class Match(Base):
     __tablename__ = "matches"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    mode: Mapped[str] = mapped_column(String(8))  # bot | pvp
+    mode: Mapped[str] = mapped_column(String(8))  # bot | rival | pvp
     p1_uid: Mapped[str] = mapped_column(String(64), index=True)
     p2_uid: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     agent1_id: Mapped[int] = mapped_column(Integer)
@@ -87,4 +87,32 @@ class Match(Base):
     score2: Mapped[int] = mapped_column(Integer)
     reason: Mapped[str] = mapped_column(String(12))
     log: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AgentMind(Base):
+    """What an agent learned from its owner's fights (combat/mind.py)."""
+
+    __tablename__ = "agent_minds"
+
+    agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id"), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer)  # of the network's inputs
+    fights: Mapped[int] = mapped_column(Integer, default=0)
+    learned: Mapped[int] = mapped_column(Integer, default=0)  # fights in the current weights
+    weights: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    style: Mapped[dict] = mapped_column(JSON, default=dict)
+    held: Mapped[int] = mapped_column(Integer, default=0)  # challenges it won
+    fell: Mapped[int] = mapped_column(Integer, default=0)  # and lost
+
+
+class AgentLesson(Base):
+    """One fight an owner played, kept to train their agent on."""
+
+    __tablename__ = "agent_lessons"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    samples: Mapped[bytes] = mapped_column(LargeBinary)
+    style: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

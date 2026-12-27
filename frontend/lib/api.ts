@@ -70,6 +70,29 @@ export type Agent = {
   gear_key: string | null;
   active: boolean;
   train_costs: Record<string, number>;
+  mind: MindInfo;
+};
+
+/** What an agent learned from its owner's fights. */
+export type MindInfo = {
+  fights: number;
+  full_at: number;
+  trained: boolean;
+  held: number;
+  fell: number;
+  style: null | {
+    attacks_per_10s: number;
+    kick_share: number | null;
+    answers: number | null;
+    lead_ms: number | null;
+    jump_share: number | null;
+    super_wait_ms: number | null;
+  };
+};
+
+/** Another player's trained agent. */
+export type Rival = {
+  id: number; name: string; owner: string; avatar: string; level: number; fights: number; held: number; fell: number;
 };
 
 export const PERSONALITIES = [
@@ -79,10 +102,3 @@ export const PERSONALITIES = [
 ];
 
 export const TIERS = ['', 'Rookie', 'Advanced', 'Elite'];
-
-// Files in public/avatars/<key>.svg (must match AVATARS in backend/app/progress.py)
-export const AVATARS = [
-  'striker', 'blaze', 'volt', 'ironclad', 'berserker', 'nova', 'oracle', 'phantom',
-  'specter', 'tempest', 'warlord', 'captain', 'champion', 'cyber', 'guardian', 'monk',
-  'mystic', 'ronin', 'shadow', 'valkyrie',
-];

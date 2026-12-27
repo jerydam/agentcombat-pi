@@ -5,7 +5,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/components/Auth';
 import { Avatar } from '@/components/Avatar';
 import { ItemIcon } from '@/components/Icons';
-import { api, AVATARS, PERSONALITIES, TIERS, type Agent, type User } from '@/lib/api';
+import { MindPanel } from '@/components/Mind';
+import { AVATARS, DEFAULT_FIGHTER, fighterDef } from '@/lib/avatars';
+import { api, PERSONALITIES, TIERS, type Agent, type User } from '@/lib/api';
 
 const STATS = [
   { key: 'attack', label: 'Attack', hint: 'Damage per hit' },
@@ -22,18 +24,33 @@ const GEAR_NAMES: Record<string, string> = {
   second_wind: 'Second Wind Pack',
 };
 
-type Res = { agents: Agent[]; gear: string[]; user: User };
+type Res = { agents: Agent[]; gear: string[]; fighters: string[]; user: User };
 
-function AvatarPicker({ value, onPick }: { value: string; onPick(a: string): void }) {
+/** Every fighter. The ones you haven't unlocked lead to the shop. */
+function FighterPicker({ value, owned, onPick }: { value: string; owned: string[]; onPick(a: string): void }) {
+  const def = fighterDef(value);
   return (
-    <div className="avatar-grid">
-      {AVATARS.map((a) => (
-        <button key={a} className={`av-pick ${value === a ? 'on' : ''}`} onClick={() => onPick(a)} title={a}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={`/avatars/${a}.svg`} alt={a} />
-        </button>
-      ))}
-    </div>
+    <>
+      <div className="fighter-grid">
+        {Object.entries(AVATARS).map(([id, a]) =>
+          owned.includes(id) ? (
+            <button key={id} className={`fighter-pick ${value === id ? 'on' : ''}`} onClick={() => onPick(id)} aria-label={a.name}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={a.src} alt="" />
+            </button>
+          ) : (
+            <Link key={id} href="/shop" className="fighter-pick locked" aria-label={`Unlock ${a.name} in the shop`}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={a.src} alt="" />
+            </Link>
+          ),
+        )}
+      </div>
+      <p className="small move-notes">
+        <b style={{ color: def.color }}>{def.name} · {def.ability.name}</b><br />{def.ability.desc}<br />
+        <b className="accent-text">Super · {def.super.name}</b><br />{def.super.desc}
+      </p>
+    </>
   );
 }
 
@@ -44,7 +61,7 @@ export default function AgentsPage() {
   const [msg, setMsg] = useState('');
   const [name, setName] = useState('');
   const [pers, setPers] = useState(0);
-  const [look, setLook] = useState('striker');
+  const [look, setLook] = useState(DEFAULT_FIGHTER);
   const [changingLook, setChangingLook] = useState(false);
 
   const load = useCallback(async () => {
@@ -100,7 +117,7 @@ export default function AgentsPage() {
               <div className="tier-tag">{TIERS[agent.tier]}</div>
               <h2>{agent.name}</h2>
               <div className="muted small">
-                {PERSONALITIES[agent.personality].icon} {PERSONALITIES[agent.personality].name} · Lv {agent.level}
+                {fighterDef(agent.avatar).name} · {PERSONALITIES[agent.personality].name} · Lv {agent.level}
               </div>
               <div className="muted small">
                 {agent.wins}W – {agent.losses}L · {agent.xp_into_level}/100 XP
@@ -112,18 +129,21 @@ export default function AgentsPage() {
                   </button>
                 )}
                 <button className="btn small" onClick={() => setChangingLook((v) => !v)}>
-                  {changingLook ? 'Done' : 'Change look'}
+                  {changingLook ? 'Done' : 'Change fighter'}
                 </button>
               </div>
             </div>
           </div>
 
           {changingLook && (
-            <AvatarPicker
+            <FighterPicker
               value={agent.avatar}
+              owned={data.fighters}
               onPick={(a) => run(() => api(`/agents/${agent.id}/avatar`, { body: { avatar: a } }))}
             />
           )}
+
+          <MindPanel name={agent.name} mind={agent.mind} />
 
           <div className="evo">
             {[1, 2, 3].map((tier) => (
@@ -199,8 +219,8 @@ export default function AgentsPage() {
               <Avatar name={name || '?'} avatar={look} size={72} glow="ready" />
               <input placeholder="Agent name" maxLength={24} value={name} onChange={(e) => setName(e.target.value)} />
             </div>
-            <div className="muted small">Choose a look</div>
-            <AvatarPicker value={look} onPick={setLook} />
+            <div className="muted small">Choose a fighter</div>
+            <FighterPicker value={look} owned={data.fighters} onPick={setLook} />
             <div className="muted small">Choose a fighting style</div>
             <div className="grid3">
               {PERSONALITIES.map((p, i) => (

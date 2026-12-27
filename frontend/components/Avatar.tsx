@@ -1,7 +1,7 @@
+import { fighterDef } from '@/lib/avatars';
+
 /* Fighter portrait. Uses the agent's avatar art from public/avatars,
    and falls back to initials if there's no avatar. */
-
-export type Fx = { kind: 'hit' | 'super' | 'parry' | 'block' | 'ko'; id: number } | null;
 
 export function Avatar({
   name,
@@ -9,14 +9,12 @@ export function Avatar({
   color = '#38bdf8',
   size = 64,
   glow,
-  fx,
 }: {
   name: string;
   avatar?: string | null;
   color?: string;
   size?: number;
-  glow?: 'windup' | 'block' | 'ready' | null;
-  fx?: Fx;
+  glow?: 'ready';
 }) {
   const initials = name
     .split(/\s+/)
@@ -31,12 +29,10 @@ export function Avatar({
     >
       {avatar ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={`/avatars/${avatar}.svg`} alt={name} draggable={false} />
+        <img src={fighterDef(avatar).src} alt={name} draggable={false} />
       ) : (
         initials
       )}
-      {/* key re-mounts the layer so the animation replays on every event */}
-      {fx && <span key={fx.id} className={`fx fx-${fx.kind}`} />}
     </div>
   );
 }

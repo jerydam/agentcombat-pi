@@ -1,10 +1,14 @@
 # Agent Combat on Pi
 
 A real-time skill fighting game built for Pi Network (Pi Next hackathon).
-You train an AI agent, then fight in 90-second matches where timing matters more than tapping fast: block when the opponent glows red, parry just before impact, and punish while they stagger. You can fight the AI or play ranked live PvP.
+You fight 90-second matches where timing matters more than tapping fast: block a strike, parry it at the last moment, and punish while they stagger. Every fight you play teaches your AI agent your habits, so it can take on other players while you are away.
+
+- **Twelve fighters**, each with its own skill and super. Three are free; the rest unlock with Pi, or with points earned by fighting.
+- **An agent that learns from you.** A small neural network copies when you attack, how you defend and when you use your super. After five fights it fights on its own.
+- **Ways to fight:** the AI, ranked live 1v1, other players' trained agents, or your own agent. There is also a coached training fight that needs no account.
 
 - **Login:** Pi Authentication only.
-- **Payments:** Pi only, as user-to-app payments through the Pi SDK. Pi buys gear, extra agent slots and training points.
+- **Payments:** Pi only, as user-to-app payments through the Pi SDK. Pi buys fighters, gear, extra agent slots and training points.
 - **Fights are always free.** Nothing is staked, so only skill and rating are at risk.
 
 ```
@@ -21,7 +25,10 @@ frontend/  Next.js 14 (App Router) with the Pi SDK
 | Unfinished payments | `onIncompletePaymentFound` sends them to `/payments/incomplete`, which completes them (or cancels them if there's no txid). |
 | Prices | `backend/app/catalog.py`. The server checks the amount, the item and the user before it approves a payment. |
 | Combat | `backend/app/combat/engine.py` runs server-side at 20 ticks per second, so clients only send taps. |
-| PvP | `backend/app/combat/rooms.py` pairs players. If nobody joins within 25 seconds, you fight the AI. If a player drops mid-fight, the AI takes over their side. |
+| PvP | `backend/app/combat/rooms.py` pairs players. If nobody joins within 25 seconds, you fight an agent another player trained (or the AI). If a player drops mid-fight, their agent takes over their side. |
+| Fighters | `backend/app/combat/abilities.py` holds the skills and supers. `frontend/components/fighter-stage.tsx` draws the fight on one canvas. |
+| Learning | `backend/app/combat/mind.py` is the network and `backend/app/learning.py` stores and trains it. Only the signed-in owner's own fights teach an agent. |
+| Visitors | The home page, rankings and training fight work without signing in, so PiNet visitors can look around. |
 
 ## Run locally
 
@@ -40,7 +47,8 @@ cp .env.example .env.local      # NEXT_PUBLIC_DEV_LOGIN=true to sign in without 
 npm run dev                     # http://localhost:3000
 ```
 
-Keyboard controls (desktop): **J** light, **K** heavy, **Space** or **L** block, **;** super.
+Controls: tap ATK to punch, hold it to kick, tap DEF to block, swipe up to jump and down for the skill. ATK becomes SUPER when the meter is full.
+Keyboard (desktop): **J** punch, **K** kick, **L** block, **W** jump, **U** skill, **I** super.
 
 ## Deploy
 

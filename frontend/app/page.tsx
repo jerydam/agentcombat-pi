@@ -4,6 +4,9 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/components/Auth';
 import { Avatar } from '@/components/Avatar';
+import { Landing } from '@/components/Landing';
+import { LearnedBar } from '@/components/Mind';
+import { fighterDef } from '@/lib/avatars';
 import { api, PERSONALITIES, TIERS, type Agent, type User } from '@/lib/api';
 
 type MatchRow = { id: number; mode: string; won: boolean; opponent: string; score: number; opp_score: number; reason: string };
@@ -16,6 +19,11 @@ const STAT_ROWS = [
 ] as const;
 
 export default function Home() {
+  const { user } = useAuth();
+  return user ? <Dashboard /> : <Landing />;
+}
+
+function Dashboard() {
   const { user, setUser } = useAuth();
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [matches, setMatches] = useState<MatchRow[]>([]);
@@ -62,13 +70,13 @@ export default function Home() {
         <Link href="/agents" className="hero empty">
           <div className="arena-bg" aria-hidden />
           <div className="lineup" aria-hidden>
-            {['striker', 'nova', 'ironclad'].map((a) => (
+            {['av_titan', 'av_voltex', 'av_kensei'].map((a) => (
               // eslint-disable-next-line @next/next/no-img-element
-              <img key={a} src={`/avatars/${a}.svg`} alt="" />
+              <img key={a} src={`/avatars/${a}.webp`} alt="" />
             ))}
           </div>
           <b>Recruit your first agent →</b>
-          <span className="muted small">Pick a look and a fighting style. It&apos;s free.</span>
+          <span className="muted small">Pick a fighter and a fighting style. It&apos;s free.</span>
         </Link>
       )}
 
@@ -81,9 +89,10 @@ export default function Home() {
               <div className="tier-tag">{TIERS[active.tier]}</div>
               <h2 className="hero-name">{active.name}</h2>
               <div className="muted small">
-                {PERSONALITIES[active.personality].icon} {PERSONALITIES[active.personality].name} · Lv {active.level}
+                {fighterDef(active.avatar).name} · {PERSONALITIES[active.personality].name} · Lv {active.level}
               </div>
               <div className="bar thin xp"><i style={{ width: `${active.xp_into_level}%` }} /></div>
+              <LearnedBar fights={active.mind.fights} fullAt={active.mind.full_at} />
               <div className="mini-stats">
                 {STAT_ROWS.map(([k, label]) => (
                   <div key={k}>
@@ -102,7 +111,7 @@ export default function Home() {
           <Link href="/fight?mode=bot" className="mode-card bot">
             <span className="mode-icon">⚔</span>
             <b>Fight AI</b>
-            <small>Train & earn points</small>
+            <small>It learns from you</small>
           </Link>
           <Link href="/fight?mode=pvp" className="mode-card pvp">
             <span className="mode-icon">⚡</span>
@@ -139,13 +148,14 @@ export default function Home() {
       <section>
         <h3>How to fight</h3>
         <div className="howto-grid">
-          <div><b>Light</b><span>Fast jab, cheap on stamina</span></div>
-          <div><b>Heavy</b><span>Big damage, breaks blocks</span></div>
-          <div><b>Block</b><span>Tap when they glow red</span></div>
-          <div><b>Parry</b><span>Block just before impact</span></div>
-          <div><b>Super</b><span>Fill the meter, then unleash</span></div>
-          <div><b>Stamina</b><span>Spam taps and you gas out</span></div>
+          <div><b>Punch</b><span>Tap ATK. Quick and cheap</span></div>
+          <div><b>Kick</b><span>Hold ATK. Slow, hits hard</span></div>
+          <div><b>Block</b><span>Tap DEF before it lands</span></div>
+          <div><b>Parry</b><span>Block at the last moment</span></div>
+          <div><b>Jump</b><span>Swipe up, over a punch</span></div>
+          <div><b>Skill</b><span>Swipe down. Every fighter has its own</span></div>
         </div>
+        <Link href="/fight?mode=train" className="btn train-link">Start training</Link>
       </section>
 
       {matches.length > 0 && (
@@ -156,7 +166,7 @@ export default function Home() {
               <div key={m.id} className="list-row">
                 <span className={`badge ${m.won ? 'w' : 'l'}`}>{m.won ? 'W' : 'L'}</span>
                 <span className="grow">
-                  {m.mode === 'pvp' ? 'PvP' : 'AI'} vs {m.opponent}
+                  {m.mode === 'pvp' ? 'Ranked' : m.mode === 'rival' ? 'Challenge' : 'AI'} vs {m.opponent}
                 </span>
                 <span className="muted small">
                   {m.score}–{m.opp_score} · {m.reason}

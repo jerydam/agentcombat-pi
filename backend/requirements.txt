@@ -6,4 +6,5 @@ sqlalchemy[asyncio]==2.1.9
 asyncpg==0.32.0
 aiosqlite==0.22.1
 httpx==0.29.0
+numpy==2.5.5
 pydantic-settings==2.16.4

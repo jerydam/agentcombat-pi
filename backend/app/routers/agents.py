@@ -4,10 +4,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import current_user
-from ..catalog import GEAR
+from ..catalog import DEFAULT_FIGHTER, FIGHTERS, GEAR
+from ..combat.mind import VERSION
 from ..db import get_db
-from ..models import Agent, Inventory, Match, User
-from ..progress import AVATARS, COLORS, MAX_STAT, STARTER, STAT_NAMES, agent_out, random_avatar, train_cost, user_out
+from ..learning import describe
+from ..models import Agent, AgentMind, Inventory, Match, User
+from ..progress import (
+    COLORS, MAX_STAT, STARTER, STAT_NAMES, agent_out, fighter_of, level_of, owned_fighters, train_cost, user_out,
+)
 
 router = APIRouter()
 
@@ -39,11 +43,47 @@ async def _mine(db: AsyncSession, user: User, agent_id: int) -> Agent:
     return agent
 
 
+async def _bought(db: AsyncSession, user: User) -> set[str]:
+    return set((await db.scalars(select(Inventory.item_key).where(Inventory.uid == user.uid))).all())
+
+
+async def _need_fighter(db: AsyncSession, user: User, key: str) -> None:
+    if key not in FIGHTERS:
+        raise HTTPException(400, "Unknown fighter")
+    if key not in owned_fighters(await _bought(db, user)):
+        raise HTTPException(400, f"Unlock {FIGHTERS[key]['name']} in the Shop first")
+
+
 @router.get("/agents")
 async def list_agents(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     rows = (await db.scalars(select(Agent).where(Agent.owner_uid == user.uid).order_by(Agent.id))).all()
-    owned = (await db.scalars(select(Inventory.item_key).where(Inventory.uid == user.uid))).all()
-    return {"agents": [agent_out(a) for a in rows], "gear": sorted(set(owned)), "user": user_out(user)}
+    minds = {m.agent_id: m for m in (await db.scalars(
+        select(AgentMind).where(AgentMind.agent_id.in_([a.id for a in rows])))).all()}
+    owned = await _bought(db, user)
+    return {
+        "agents": [{**agent_out(a), "mind": describe(minds.get(a.id))} for a in rows],
+        "gear": sorted(owned & set(GEAR)),
+        "fighters": owned_fighters(owned),
+        "user": user_out(user),
+    }
+
+
+@router.get("/rivals")
+async def rivals(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Other players' trained agents. You can fight them while their owner is away."""
+    rows = (await db.execute(
+        select(Agent, AgentMind, User.username)
+        .join(AgentMind, AgentMind.agent_id == Agent.id)
+        .join(User, User.uid == Agent.owner_uid)
+        .where(Agent.owner_uid != user.uid, AgentMind.weights.is_not(None), AgentMind.version == VERSION)
+        .order_by((AgentMind.held + AgentMind.fell).desc(), AgentMind.fights.desc())
+        .limit(20)
+    )).all()
+    return [
+        {"id": a.id, "name": a.name, "owner": name, "avatar": fighter_of(a), "level": level_of(a),
+         "fights": m.fights, "held": m.held, "fell": m.fell}
+        for a, m, name in rows
+    ]
 
 
 @router.post("/agents")
@@ -51,13 +91,15 @@ async def recruit(body: Recruit, user: User = Depends(current_user), db: AsyncSe
     count = await db.scalar(select(func.count()).select_from(Agent).where(Agent.owner_uid == user.uid))
     if count >= user.agent_slots:
         raise HTTPException(400, "No free agent slot — buy one in the Shop")
+    fighter = body.avatar or DEFAULT_FIGHTER
+    await _need_fighter(db, user, fighter)
     color = body.color if body.color in COLORS else COLORS[count % len(COLORS)]
     agent = Agent(
         owner_uid=user.uid,
         name=body.name.strip(),
         personality=body.personality,
         color=color,
-        avatar=body.avatar if body.avatar in AVATARS else random_avatar(),
+        avatar=fighter,
         active=count == 0,
         **STARTER[body.personality],
     )
@@ -88,8 +130,7 @@ async def train(agent_id: int, body: Train, user: User = Depends(current_user), 
 
 @router.post("/agents/{agent_id}/avatar")
 async def change_avatar(agent_id: int, body: Look, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    if body.avatar not in AVATARS:
-        raise HTTPException(400, "Unknown avatar")
+    await _need_fighter(db, user, body.avatar)
     agent = await _mine(db, user, agent_id)
     agent.avatar = body.avatar
     await db.commit()

@@ -38,7 +38,7 @@ def _add_missing_columns(sync_conn) -> None:
 
     cols = {c["name"] for c in inspect(sync_conn).get_columns("agents")}
     if "avatar" not in cols:
-        sync_conn.execute(text("ALTER TABLE agents ADD COLUMN avatar VARCHAR(24) DEFAULT 'striker'"))
+        sync_conn.execute(text("ALTER TABLE agents ADD COLUMN avatar VARCHAR(24) DEFAULT 'av_voltex'"))
 
 
 __all__ = ["AsyncSession", "Base", "SessionLocal", "get_db", "init_db"]

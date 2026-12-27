@@ -1,39 +1,88 @@
 """Live fight rooms and PvP matchmaking.
 
-A Room owns one CombatMatch and ticks it 20 times a second. Each seat is
-either a connected player or the bot AI. If a PvP player drops, the bot
-takes over their seat so the other player still gets a full fight.
+A Room owns one CombatMatch and ticks it 20 times a second. Each seat is a
+connected player or an AI: the house bot, or an agent playing the way its owner
+taught it. If a PvP player drops, their agent takes over their seat, so the
+other player still gets a full fight.
+
+Modes: bot (against the house), rival (another player's trained agent), pvp,
+spar (your own trained agent), watch (your agent against the house) and
+train (the tutorial). Only the first three are recorded.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from dataclasses import dataclass, field
 
 from fastapi import WebSocket
 
 from ..db import SessionLocal
+from ..learning import learn, mind_row
 from ..models import Agent, Match, User
 from ..progress import apply_result, elo
 from .bot_ai import BotController
+from .coach import Coach
 from .engine import TUNING, CombatMatch
 from .fighter import FighterStats
+from .mind import Lesson, Mind, MindController
+
+log = logging.getLogger("arena.rooms")
 
 TICK_MS = 50
 COUNTDOWN = 3
+RECORDED = ("bot", "rival", "pvp")
+#: fights an agent learns from: any its owner plays, except the tutorial
+TEACHES = (*RECORDED, "spar")
 
 
 @dataclass
 class Seat:
     stats: FighterStats
     mods: dict
-    uid: str | None = None  # None = AI opponent
+    uid: str | None = None  # None = nobody plays this seat
     username: str = "AI"
-    avatar: str = "striker"
     agent_id: int | None = None
     ws: WebSocket | None = None
-    bot: BotController | None = None
+    mind: Mind | None = None  # how its agent fights without its owner
+    bot: BotController | MindController | None = None
+    lesson: Lesson | None = None
+
+    @property
+    def fighter(self) -> str:
+        return self.mods.get("ability", "")
+
+    def card(self) -> dict:
+        return {
+            "name": self.stats.name,
+            "username": self.username,
+            "skin": self.fighter,
+            "level": self.stats.level,
+            "is_ai": self.uid is None,
+        }
+
+
+def _flip_event(e: dict) -> dict:
+    if isinstance(e.get("who"), int):
+        e = {**e, "who": 1 - e["who"]}
+    if isinstance(e.get("dir"), int):
+        e = {**e, "dir": -e["dir"]}
+    return e
+
+
+def orient(state: dict, seat: int) -> dict:
+    """The fight as this seat sees it: you are always fighter 0, on the left."""
+    if seat == 0:
+        return state
+    a, b = ({**f, "x": round(TUNING["arena_w"]) - f["x"], "move": -f["move"]} for f in state["fighters"])
+    return {
+        **state,
+        "fighters": [b, a],
+        "events": [_flip_event(e) for e in state["events"]],
+        "winner": None if state["winner"] is None else 1 - state["winner"],
+    }
 
 
 class Room:
@@ -41,11 +90,18 @@ class Room:
         self.mode = mode
         self.seats = seats
         self.match = CombatMatch(seats[0].stats, seats[1].stats, mods_a=seats[0].mods, mods_b=seats[1].mods)
+        self.coach = Coach() if mode == "train" else None
         for i, s in enumerate(seats):
-            if s.ws is None:
-                s.bot = BotController(self.match, i)
+            if s.ws is None or mode == "watch":
+                self._ai(i)
+            elif mode in TEACHES and s.agent_id is not None:
+                s.lesson = Lesson(self.match, i)
         self.done = asyncio.Event()
         self.started = False
+
+    def _ai(self, idx: int) -> None:
+        s = self.seats[idx]
+        s.bot = MindController(self.match, idx, s.mind) if s.mind else BotController(self.match, idx)
 
     # ------------------------------------------------------------ io
 
@@ -61,17 +117,22 @@ class Room:
         await asyncio.gather(*(self._send(s, build(i)) for i, s in enumerate(self.seats)))
 
     def handle(self, idx: int, msg: dict) -> None:
-        if not self.started:
-            return
         a = msg.get("a")
+        if a == "forfeit":
+            return self._forfeit(idx)
+        if not self.started or self.seats[idx].bot is not None:
+            return
+        m = self.match
         if a in ("light", "heavy"):
-            self.match.input_attack(idx, a)
+            m.input_attack(idx, a)
         elif a == "defend":
-            self.match.input_defend(idx)
+            m.input_defend(idx)
+        elif a == "jump":
+            m.input_jump(idx)
+        elif a == "skill":
+            m.input_skill(idx)
         elif a == "super":
-            self.match.input_super(idx)
-        elif a == "forfeit":
-            self._forfeit(idx)
+            m.input_super(idx)
 
     def drop(self, idx: int) -> None:
         seat = self.seats[idx]
@@ -80,10 +141,15 @@ class Room:
         seat.ws = None
         if self.match.over:
             return
-        if self.mode == "bot":
-            self._forfeit(idx)  # leaving a bot fight counts as a loss
-        else:
-            seat.bot = BotController(self.match, idx)  # AI finishes the PvP fight
+        if self.mode != "pvp":
+            return self._forfeit(idx)  # leaving counts as a loss
+        self.match.input_move(idx, 0)
+        self._ai(idx)
+        if seat.lesson:
+            seat.lesson.close()  # what the AI does next isn't the owner's
+        other = self.seats[1 - idx]
+        task = asyncio.create_task(self._send(other, {"kind": "opponent_left"}))
+        self._note = task  # asyncio keeps only weak references
 
     def _forfeit(self, idx: int) -> None:
         if self.match.over:
@@ -94,61 +160,83 @@ class Room:
 
     # ----------------------------------------------------------- loop
 
-    def _intro(self, i: int) -> dict:
-        return {
-            "type": "start",
-            "you": i,
-            "mode": self.mode,
-            "duration_ms": TUNING["match_duration_ms"],
-            "parry_window_ms": TUNING["parry_window_ms"],
-            "fighters": [
-                {
-                    "name": s.stats.name,
-                    "username": s.username,
-                    "personality": int(s.stats.personality),
-                    "level": s.stats.level,
-                    "avatar": s.avatar,
-                    "is_bot": s.uid is None,
-                }
-                for s in self.seats
-            ],
-        }
-
     async def run(self) -> None:
+        m = self.match
         try:
-            await self._broadcast(self._intro)
+            await self._broadcast(lambda i: {
+                "kind": "matched", "mode": self.mode, "duration_ms": TUNING["match_duration_ms"],
+                "me": self.seats[i].card(), "opponent": self.seats[1 - i].card(),
+            })
             for n in range(COUNTDOWN, 0, -1):
-                await self._broadcast(lambda i, n=n: {"type": "countdown", "n": n})
+                await self._broadcast(lambda i, n=n: {"kind": "countdown", "n": n})
                 await asyncio.sleep(1)
+            await self._broadcast(lambda i: {"kind": "fight"})
             self.started = True
 
             last = time.monotonic()
-            while not self.match.over:
+            while not m.over:
                 await asyncio.sleep(TICK_MS / 1000)
                 now = time.monotonic()
                 dt = min(100.0, (now - last) * 1000)
                 last = now
-                for s in self.seats:
-                    if s.bot:
-                        s.bot.update()
-                self.match.tick(dt)
-                snap = self.match.snapshot()
-                await self._broadcast(lambda i: {"type": "state", "you": i, **snap})
+                await self._step(dt)
 
-            rewards = await self._record()
-            await self._broadcast(
-                lambda i: {
-                    "type": "result",
-                    "you": i,
-                    "winner": self.match.winner,
-                    "reason": self.match.win_reason,
-                    "scores": [self.match.score(0), self.match.score(1)],
-                    "final": self.match.snapshot()["fighters"],
-                    "rewards": rewards[i],
-                }
-            )
+            extra = await self._finish()
+            await self._broadcast(lambda i: {
+                "kind": "result",
+                "won": m.winner == i,
+                "reason": m.win_reason,
+                "scores": [m.score(i), m.score(1 - i)],
+                "super_finish": bool(m.log) and m.log[-1].get("kind") == "ko" and m.log[-1].get("by") == "super",
+                **extra[i],
+            })
+        except Exception:
+            log.exception("Fight crashed")
+            await self._broadcast(lambda i: {"kind": "error", "message": "The fight stopped unexpectedly. Nothing was lost."})
         finally:
+            m.over = True
             self.done.set()
+
+    async def _step(self, dt: float) -> None:
+        m, extra = self.match, {}
+        if self.coach:
+            self.coach.before_tick(m)
+        # A coach can stop the clock. Taps still count, at the stopped time.
+        if not m.paused:
+            for i, s in enumerate(self.seats):
+                if s.bot is None:
+                    m.close_in(i)  # players don't steer; a bot does its own footwork
+            m.tick(dt)
+            for s in self.seats:
+                if s.lesson:
+                    s.lesson.step()
+            for s in self.seats:
+                if s.bot:
+                    s.bot.update()
+        if self.coach:
+            self.coach.after_tick(m)
+            extra = self.coach.paused_payload(m)
+            if (note := self.coach.message(m)) is not None:
+                await self._broadcast(lambda i: note)
+        # Players act between ticks, so events are taken here, with the state.
+        state = {"kind": "state", **m.snapshot(), **extra}
+        m.events = []
+        await self._broadcast(lambda i: orient(state, i))
+
+    async def _finish(self) -> list[dict]:
+        """Record the fight and let the agents learn. Returns extras per seat."""
+        out: list[dict] = [{}, {}]
+        if self.mode in RECORDED:
+            for i, reward in enumerate(await self._record()):
+                if reward:
+                    out[i]["reward"] = reward
+        for i, s in enumerate(self.seats):
+            if s.lesson:
+                try:
+                    out[i]["lesson"] = await learn(s.agent_id, s.lesson)
+                except Exception:  # the fight's own result must still go out
+                    log.exception("Agent %s could not learn from this fight", s.agent_id)
+        return out
 
     async def _record(self) -> list[dict | None]:
         """Save the match and pay out points/XP. Returns rewards per seat."""
@@ -175,6 +263,12 @@ class Room:
                     users[i].rating = new
 
             s0, s1 = self.seats
+            if self.mode == "rival" and m.win_reason != "forfeit":
+                mind = await mind_row(db, s1.agent_id)
+                if m.winner == 1:
+                    mind.held += 1
+                else:
+                    mind.fell += 1
             db.add(
                 Match(
                     mode=self.mode,
@@ -182,7 +276,7 @@ class Room:
                     p2_uid=s1.uid,
                     agent1_id=s0.agent_id or 0,
                     agent2_id=s1.agent_id,
-                    opponent_name=f"{s1.stats.name} ({s1.username})",
+                    opponent_name=f"{s1.stats.name} ({s1.username})"[:48],
                     winner=m.winner if m.winner is not None else 1,
                     score1=m.score(0),
                     score2=m.score(1),

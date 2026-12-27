@@ -35,6 +35,10 @@ class PaymentDone(BaseModel):
     txid: str
 
 
+class Redeem(BaseModel):
+    item: str
+
+
 class Incomplete(BaseModel):
     payment: dict
 
@@ -56,13 +60,27 @@ async def _can_buy(db: AsyncSession, user: User, key: str) -> dict:
     item = get_item(key)
     if not item:
         raise HTTPException(400, "Unknown item")
-    if item["kind"] == "gear":
+    if item["kind"] in ("gear", "fighter"):
         has = await db.scalar(select(Inventory).where(Inventory.uid == user.uid, Inventory.item_key == key))
         if has:
-            raise HTTPException(400, "You already own this gear")
+            raise HTTPException(400, "You already own this")
     if key == "agent_slot" and user.agent_slots >= MAX_AGENT_SLOTS:
         raise HTTPException(400, f"Maximum of {MAX_AGENT_SLOTS} agents")
     return item
+
+
+@router.post("/shop/redeem")
+async def redeem(body: Redeem, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Unlock a fighter with points instead of Pi."""
+    item = await _can_buy(db, user, body.item)
+    if item["kind"] != "fighter":
+        raise HTTPException(400, "Only fighters can be unlocked with points")
+    if user.points < item["points_price"]:
+        raise HTTPException(400, f"You need {item['points_price'] - user.points} more points")
+    user.points -= item["points_price"]
+    _grant(user, body.item, db)
+    await db.commit()
+    return {"ok": True, "user": user_out(user)}
 
 
 def _check_payment(p: dict, user: User) -> str:
@@ -83,7 +101,7 @@ def _check_payment(p: dict, user: User) -> str:
 
 def _grant(user: User, key: str, db: AsyncSession) -> None:
     item = get_item(key)
-    if item["kind"] == "gear":
+    if item["kind"] in ("gear", "fighter"):
         db.add(Inventory(uid=user.uid, item_key=key))
     elif key == "agent_slot":
         user.agent_slots = min(MAX_AGENT_SLOTS, user.agent_slots + 1)

@@ -14,7 +14,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Agent Combat on Pi", lifespan=lifespan)
+app = FastAPI(title="Agent Combat", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

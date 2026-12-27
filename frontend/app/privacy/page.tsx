@@ -25,7 +25,8 @@ export default function Privacy() {
       <h3>Gameplay data</h3>
       <p>
         We record your fights (moves, scores and results) to run the game, show your history, compute rankings and
-        detect cheating.
+        detect cheating. The moves you make are also used to train your own agent. Other players can fight that trained
+        agent, and see its name, level, record and your username.
       </p>
 
       <h3>How we use it</h3>
