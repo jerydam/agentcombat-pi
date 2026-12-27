@@ -6,7 +6,7 @@ import { useAuth } from './Auth';
 import { SignIn } from './Landing';
 
 /** Pages that work without an account. The rest ask you to sign in. */
-const OPEN = ['/', '/fight', '/ranks', '/privacy'];
+const OPEN = ['/', '/fight', '/ranks', '/privacy', '/terms'];
 
 const TABS = [
   { href: '/', label: 'Home', icon: '⌂' },
@@ -20,7 +20,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const { user, checking } = useAuth();
   const path = usePathname();
 
-  if (!user && checking && path !== '/privacy') return <div className="center muted">Loading…</div>;
+  if (!user && checking && path !== '/privacy' && path !== '/terms') return <div className="center muted">Loading…</div>;
   if (!user && !OPEN.includes(path)) {
     return (
       <div className="center stack">

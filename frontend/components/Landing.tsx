@@ -59,7 +59,7 @@ export function Landing() {
       </section>
 
       <p className="muted small">
-        Fights are free and nothing is staked. Pi unlocks fighters and gear. <Link href="/ranks">Rankings</Link> · <Link href="/privacy">Privacy policy</Link>
+        Fights are free and nothing is staked. Pi unlocks fighters and gear. <Link href="/ranks">Rankings</Link> · <Link href="/privacy">Privacy</Link> · <Link href="/terms">Terms</Link>
       </p>
     </div>
   );

@@ -41,7 +41,8 @@ export function getPi(): Promise<PiSDK | null> {
     let tries = 0;
     const check = () => {
       if (window.Pi) {
-        window.Pi.init({ version: '2.0', sandbox: process.env.NEXT_PUBLIC_PI_SANDBOX === 'true' });
+        // sandbox mode is for a desktop browser; the Pi Browser is the real thing
+        window.Pi.init({ version: '2.0', sandbox: process.env.NEXT_PUBLIC_PI_SANDBOX === 'true' && !inPiBrowser() });
         resolve(window.Pi);
       } else if (tries++ > 30) {
         resolve(null);
