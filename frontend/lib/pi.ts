@@ -41,8 +41,7 @@ export function getPi(): Promise<PiSDK | null> {
     let tries = 0;
     const check = () => {
       if (window.Pi) {
-        // sandbox mode is for a desktop browser; the Pi Browser is the real thing
-        window.Pi.init({ version: '2.0', sandbox: process.env.NEXT_PUBLIC_PI_SANDBOX === 'true' && !inPiBrowser() });
+        window.Pi.init({ version: '2.0', sandbox: inPiSandbox() });
         resolve(window.Pi);
       } else if (tries++ > 30) {
         resolve(null);
@@ -60,12 +59,19 @@ export function inPiBrowser(): boolean {
   return typeof navigator !== 'undefined' && /PiBrowser/i.test(navigator.userAgent);
 }
 
+/** True inside the Pi Sandbox on a desktop browser. PiNet, the public web
+ *  view of the app, frames it too, but Pi sign-in never answers there. */
+function inPiSandbox(): boolean {
+  if (process.env.NEXT_PUBLIC_PI_SANDBOX !== 'true' || inPiBrowser() || window.self === window.top) return false;
+  const parent = window.location.ancestorOrigins?.[0] || document.referrer;
+  return !/^https:\/\/([\w-]+\.)*pinet\.com(\/|$)/i.test(parent);
+}
+
 /** True when Pi sign-in can actually answer: the Pi Browser, or the
  *  Pi Sandbox (which loads the app inside its own frame). */
 export function piAvailable(): boolean {
   if (typeof window === 'undefined') return false;
-  const sandboxFrame = process.env.NEXT_PUBLIC_PI_SANDBOX === 'true' && window.self !== window.top;
-  return inPiBrowser() || sandboxFrame;
+  return inPiBrowser() || inPiSandbox();
 }
 
 export async function piAuthenticate(onIncomplete: (p: PiPayment) => void) {
