@@ -30,4 +30,4 @@ for r in (auth, agents, shop, ranks, fight):
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "pi_key_set": bool(settings.pi_api_key)}
+    return {"ok": True, "pi_key_set": bool(settings.pi_api_key), "pi_mainnet_key_set": bool(settings.pi_api_key_mainnet)}

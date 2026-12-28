@@ -86,7 +86,7 @@ async def redeem(body: Redeem, user: User = Depends(current_user), db: AsyncSess
 def _check_payment(p: dict, user: User) -> str:
     """Returns the item key after checking the payment really is this
     user's purchase at the server's price."""
-    if p.get("user_uid") != user.uid:
+    if p.get("user_uid") != pi_client.pi_uid(user.uid):
         raise HTTPException(403, "This payment belongs to another user")
     if p.get("direction") not in (None, "user_to_app"):
         raise HTTPException(400, "Wrong payment direction")
@@ -110,13 +110,13 @@ def _grant(user: User, key: str, db: AsyncSession) -> None:
 
 
 async def _finish(db: AsyncSession, user: User, payment_id: str, txid: str) -> dict:
-    p = await pi_client.get_payment(payment_id)
+    p = await pi_client.get_payment(payment_id, user.uid)
     key = _check_payment(p, user)
     row = await db.get(Payment, payment_id)
     if row and row.status == "completed":
         return {"ok": True, "item": key, "user": user_out(user), "already": True}
     if not (p.get("status") or {}).get("developer_completed"):
-        await pi_client.complete(payment_id, txid)
+        await pi_client.complete(payment_id, txid, user.uid)
     if row is None:
         row = Payment(id=payment_id, uid=user.uid, item_key=key, amount=float(p["amount"]))
         db.add(row)
@@ -130,13 +130,13 @@ async def _finish(db: AsyncSession, user: User, payment_id: str, txid: str) -> d
 @router.post("/payments/approve")
 async def approve(body: PaymentId, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     try:
-        p = await pi_client.get_payment(body.payment_id)
+        p = await pi_client.get_payment(body.payment_id, user.uid)
         key = _check_payment(p, user)
         await _can_buy(db, user, key)
         if await db.get(Payment, body.payment_id) is None:
             db.add(Payment(id=body.payment_id, uid=user.uid, item_key=key, amount=float(p["amount"])))
             await db.commit()
-        await pi_client.approve(body.payment_id)
+        await pi_client.approve(body.payment_id, user.uid)
     except pi_client.PiError as e:
         raise HTTPException(502, str(e))
     return {"ok": True}
@@ -160,7 +160,7 @@ async def incomplete(body: Incomplete, user: User = Depends(current_user), db: A
     try:
         if txid:
             return await _finish(db, user, pid, txid)
-        await pi_client.cancel(pid)
+        await pi_client.cancel(pid, user.uid)
     except pi_client.PiError as e:
         raise HTTPException(502, str(e))
     row = await db.get(Payment, pid)

@@ -6,6 +6,7 @@ import time
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///./test.db"
 os.environ["DEV_LOGIN"] = "true"
 os.environ["PI_API_KEY"] = "test-key"
+os.environ["PI_API_KEY_MAINNET"] = "main-key"
 if os.path.exists("test.db"):
     os.remove("test.db")
 
@@ -95,14 +96,14 @@ def test_full_flow(monkeypatch):
         }
         calls = []
 
-        async def get_payment(pid):
+        async def get_payment(pid, account):
             return pay
 
-        async def approve(pid):
+        async def approve(pid, account):
             calls.append(("approve", pid))
             return {}
 
-        async def complete(pid, txid):
+        async def complete(pid, txid, account):
             calls.append(("complete", pid, txid))
             return {}
 
@@ -119,7 +120,7 @@ def test_full_flow(monkeypatch):
         # wrong price is rejected
         pay2 = dict(pay, identifier="pay2", amount=0.01, metadata={"item": "reflex_chip"})
 
-        async def get_payment2(pid):
+        async def get_payment2(pid, account):
             return pay2
 
         monkeypatch.setattr(pi_client, "get_payment", get_payment2)
@@ -253,3 +254,52 @@ def test_training_needs_no_account():
         assert _until(ws, "coach")["id"] == "light"
         ws.send_json({"a": "forfeit"})
         assert "reward" not in _until(ws, "result")
+
+
+def test_each_network_uses_its_own_key(monkeypatch):
+    """The same Pi user is two accounts, and Test-Pi never pays on Mainnet."""
+    payments = {"Key test-key": "t1", "Key main-key": "m1"}  # each app only sees its own
+    calls = []
+
+    async def fake_pi(method, path, headers, json=None):
+        auth = headers["Authorization"]
+        if path == "/v2/me":
+            return {"uid": "u1", "username": "jo"}
+        pid = path.split("/")[3]
+        if payments[auth] != pid:
+            raise pi_client.PiError("not found")
+        calls.append((auth, path))
+        return {"user_uid": "u1", "amount": 1.0, "direction": "user_to_app", "metadata": {"item": "volt_gauntlets"}}
+
+    monkeypatch.setattr(pi_client, "_call", fake_pi)
+    with TestClient(app) as c:
+        def sign_in(origin):
+            r = c.post("/auth/pi", json={"access_token": "x"}, headers={"Origin": origin})
+            return {"Authorization": f"Bearer {r.json()['token']}"}, r.json()["user"]["uid"]
+
+        def owned(h):
+            return next(i["owned"] for i in c.get("/shop", headers=h).json()["items"] if i["key"] == "volt_gauntlets")
+
+        test, test_id = sign_in("https://agentcombat-pi.vercel.app")
+        main, main_id = sign_in("https://agentcombat-arena.vercel.app")
+        assert (test_id, main_id) == ("u1", "main:u1")
+
+        # a Test-Pi payment is refused on the Mainnet account, whatever address the request claims
+        for origin in ("https://agentcombat-pi.vercel.app", "https://agentcombat-arena.vercel.app"):
+            h = main | {"Origin": origin}
+            assert c.post("/payments/approve", json={"payment_id": "t1"}, headers=h).status_code == 502
+            assert c.post("/payments/complete", json={"payment_id": "t1", "txid": "x"}, headers=h).status_code == 502
+        assert not calls and not owned(main)
+
+        for h, pid, key in ((test, "t1", "Key test-key"), (main, "m1", "Key main-key")):
+            calls.clear()
+            assert c.post("/payments/approve", json={"payment_id": pid}, headers=h).status_code == 200
+            assert c.post("/payments/complete", json={"payment_id": pid, "txid": "x"}, headers=h).status_code == 200
+            assert {k for k, _ in calls} == {key} and any(p.endswith("/complete") for _, p in calls)
+            assert owned(h)
+            assert owned(main) == (h is main)
+
+        # without its key, Mainnet fails instead of falling back to the Testnet one
+        monkeypatch.setattr(pi_client.settings, "pi_api_key_mainnet", "")
+        r = c.post("/payments/approve", json={"payment_id": "m1"}, headers=main)
+        assert r.status_code == 502 and "PI_API_KEY_MAINNET" in r.text

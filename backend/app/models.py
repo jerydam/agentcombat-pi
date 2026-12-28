@@ -13,7 +13,7 @@ def now() -> datetime:
 class User(Base):
     __tablename__ = "users"
 
-    uid: Mapped[str] = mapped_column(String(64), primary_key=True)  # Pi app-scoped uid
+    uid: Mapped[str] = mapped_column(String(64), primary_key=True)  # see pi_client.account_id
     username: Mapped[str] = mapped_column(String(64), index=True)
     points: Mapped[int] = mapped_column(Integer, default=200)
     rating: Mapped[int] = mapped_column(Integer, default=1000)

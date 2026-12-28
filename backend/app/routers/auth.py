@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,13 +34,13 @@ async def _upsert(db: AsyncSession, uid: str, username: str) -> User:
 
 
 @router.post("/auth/pi")
-async def login_pi(body: PiLogin, db: AsyncSession = Depends(get_db)):
+async def login_pi(body: PiLogin, origin: str = Header(default=""), db: AsyncSession = Depends(get_db)):
     """Exchange a Pi accessToken (from Pi.authenticate) for a game session."""
     try:
         me = await pi_client.me(body.access_token)
     except pi_client.PiError:
         raise HTTPException(401, "Pi could not verify this sign-in")
-    user = await _upsert(db, me["uid"], me.get("username") or "pioneer")
+    user = await _upsert(db, pi_client.account_id(me["uid"], settings.is_mainnet(origin)), me.get("username") or "pioneer")
     return {"token": make_token(user.uid), "user": user_out(user)}
 
 

@@ -56,11 +56,13 @@ Keyboard (desktop): **J** punch, **K** kick, **L** block, **W** jump, **U** skil
 1. Deploy the `backend/` folder using its Dockerfile.
 2. Set these env vars:
    - `DATABASE_URL`: your Supabase connection string
-   - `PI_API_KEY`
+   - `PI_API_KEY`: the Testnet app's key
+   - `PI_API_KEY_MAINNET`: the Mainnet app's key
+   - `MAINNET_ORIGINS`: the Mainnet app's URL (default `https://agentcombat-arena.vercel.app`)
    - `SECRET_KEY`: a long random string
-   - `FRONTEND_ORIGINS`: your frontend URL
+   - `FRONTEND_ORIGINS`: your frontend URLs, Testnet and Mainnet, comma separated
    - `DEV_LOGIN=false`
-3. Check that `/health` shows `"pi_key_set": true`.
+3. Check that `/health` shows `"pi_key_set": true` and `"pi_mainnet_key_set": true`.
 
 **Frontend (Vercel)**
 1. Set the root directory to `frontend/`.
@@ -77,7 +79,7 @@ Keyboard (desktop): **J** punch, **K** kick, **L** block, **W** jump, **U** skil
    - App URL: your Vercel domain.
    - Development URL: `http://localhost:3000` for the Sandbox.
 3. **Domain verification:** copy the validation key into `PI_VALIDATION_KEY` and redeploy. The portal checks `https://<domain>/validation-key.txt`.
-4. Copy the **API Key** into the backend's `PI_API_KEY`.
+4. Copy the **API Key** into the backend's `PI_API_KEY` (Testnet app) or `PI_API_KEY_MAINNET` (Mainnet app).
 5. Set up a wallet for the app; payments go to this wallet.
 6. **Testing:** open the Sandbox URL from the portal on desktop with `NEXT_PUBLIC_PI_SANDBOX=true`. Payments in the Sandbox and Testnet use Test-Pi.
 7. **Mainnet:** create the Mainnet version of the app, linked to the Testnet one. Set the sandbox flag to `false`.

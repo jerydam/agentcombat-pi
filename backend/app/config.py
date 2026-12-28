@@ -1,6 +1,10 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _split(value: str) -> list[str]:
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -8,7 +12,10 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./agentcombat.db"
 
     # From the Pi Developer Portal -> your app -> API Key
-    pi_api_key: str = ""
+    pi_api_key: str = ""  # Testnet app
+    pi_api_key_mainnet: str = ""  # Mainnet app
+    # Comma-separated addresses of the Mainnet app; every other one is Testnet
+    mainnet_origins: str = "https://agentcombat-arena.vercel.app"
     pi_api_base: str = "https://api.minepi.com"
 
     # Signs our own session tokens. Use a long random string in production.
@@ -24,7 +31,10 @@ class Settings(BaseSettings):
 
     @property
     def origins(self) -> list[str]:
-        return [o.strip() for o in self.frontend_origins.split(",") if o.strip()]
+        return _split(self.frontend_origins)
+
+    def is_mainnet(self, origin: str) -> bool:
+        return origin in _split(self.mainnet_origins)
 
 
 settings = Settings()
